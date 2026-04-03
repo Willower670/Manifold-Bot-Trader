@@ -5,10 +5,13 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
+  MutationFunction,
   QueryFunction,
   QueryKey,
+  UseMutationOptions,
+  UseMutationResult,
   UseQueryOptions,
   UseQueryResult,
 } from "@tanstack/react-query";
@@ -333,6 +336,88 @@ export function useGetManifoldBets<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Starts or stops the bot depending on its current state
+ * @summary Toggle bot on/off
+ */
+export const getPostManifoldToggleUrl = () => {
+  return `/api/manifold/toggle`;
+};
+
+export const postManifoldToggle = async (
+  options?: RequestInit,
+): Promise<BotStatus> => {
+  return customFetch<BotStatus>(getPostManifoldToggleUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getPostManifoldToggleMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postManifoldToggle>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postManifoldToggle>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["postManifoldToggle"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postManifoldToggle>>,
+    void
+  > = () => {
+    return postManifoldToggle(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostManifoldToggleMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postManifoldToggle>>
+>;
+
+export type PostManifoldToggleMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Toggle bot on/off
+ */
+export const usePostManifoldToggle = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postManifoldToggle>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof postManifoldToggle>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getPostManifoldToggleMutationOptions(options));
+};
 
 /**
  * Returns the Mana balance over time for charting

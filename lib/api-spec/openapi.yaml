@@ -73,6 +73,20 @@ paths:
                 items:
                   $ref: "#/components/schemas/PlacedBet"
 
+  /manifold/toggle:
+    post:
+      operationId: postManifoldToggle
+      tags: [manifold]
+      summary: Toggle bot on/off
+      description: Starts or stops the bot depending on its current state
+      responses:
+        "200":
+          description: Updated bot status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotStatus"
+
   /manifold/balance-history:
     get:
       operationId: getManifoldBalanceHistory

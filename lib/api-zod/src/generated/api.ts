@@ -65,6 +65,23 @@ export const GetManifoldBetsResponseItem = zod.object({
 export const GetManifoldBetsResponse = zod.array(GetManifoldBetsResponseItem);
 
 /**
+ * Starts or stops the bot depending on its current state
+ * @summary Toggle bot on/off
+ */
+export const PostManifoldToggleResponse = zod.object({
+  running: zod.boolean(),
+  currentBalance: zod.number(),
+  totalBetsPlaced: zod.number(),
+  totalManaSpent: zod.number(),
+  cycleCount: zod.number(),
+  lastRunAt: zod.string().nullable(),
+  nextRunIn: zod.number().describe("Seconds until next cycle"),
+  thresholdProbability: zod.number(),
+  minVolume: zod.number(),
+  betAmount: zod.number(),
+});
+
+/**
  * Returns the Mana balance over time for charting
  * @summary Get balance history
  */
