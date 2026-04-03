@@ -55,5 +55,6 @@ export interface SellAllResult {
 export interface BalancePoint {
   timestamp: string;
   balance: number;
+  totalSpent: number;
   label: string;
 }

@@ -240,9 +240,12 @@ components:
           type: string
         balance:
           type: number
+        totalSpent:
+          type: number
         label:
           type: string
       required:
         - timestamp
         - balance
+        - totalSpent
         - label

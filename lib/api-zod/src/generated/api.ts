@@ -100,6 +100,7 @@ export const PostManifoldToggleResponse = zod.object({
 export const GetManifoldBalanceHistoryResponseItem = zod.object({
   timestamp: zod.string(),
   balance: zod.number(),
+  totalSpent: zod.number(),
   label: zod.string(),
 });
 export const GetManifoldBalanceHistoryResponse = zod.array(

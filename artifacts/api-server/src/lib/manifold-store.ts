@@ -21,6 +21,7 @@ export interface PlacedBet {
 export interface BalancePoint {
   timestamp: string;
   balance: number;
+  totalSpent: number;
   label: string;
 }
 
@@ -71,7 +72,7 @@ export function setBalance(balance: number): void {
   state.currentBalance = balance;
   const now = new Date();
   const label = now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  state.balanceHistory.push({ timestamp: now.toISOString(), balance, label });
+  state.balanceHistory.push({ timestamp: now.toISOString(), balance, totalSpent: state.totalManaSpent, label });
   if (state.balanceHistory.length > MAX_BALANCE_HISTORY) {
     state.balanceHistory.shift();
   }
