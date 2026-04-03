@@ -203,6 +203,8 @@ components:
           type: string
         amount:
           type: number
+        shares:
+          type: number
         probability:
           type: number
         placedAt:
@@ -213,6 +215,7 @@ components:
         - marketQuestion
         - outcome
         - amount
+        - shares
         - probability
         - placedAt
 

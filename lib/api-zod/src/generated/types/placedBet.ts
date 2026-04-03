@@ -12,6 +12,7 @@ export interface PlacedBet {
   marketQuestion: string;
   outcome: string;
   amount: number;
+  shares: number;
   probability: number;
   placedAt: string;
 }

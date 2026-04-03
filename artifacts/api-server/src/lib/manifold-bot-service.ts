@@ -1,11 +1,13 @@
 import { logger } from "./logger";
 import {
   addBet,
+  addPartialSoldMarket,
   setBalance,
   setMarkets,
   setRunning,
   incrementCycle,
   setNextRunIn,
+  getState,
   type MonitoredMarket,
 } from "./manifold-store";
 
@@ -20,6 +22,11 @@ const MIN_LIQUIDITY = 100;
 const MIN_CLOSE_HOURS = 48;
 const MAX_CLOSE_DAYS = 365;
 const MIN_AGE_HOURS = 24;
+
+const SAFETY_BALANCE = 500;
+const PROB_DROP_ABS = 0.15;
+const PROB_PROFIT = 0.50;
+const IMMINENT_CLOSE_MS = 48 * 3600 * 1000;
 
 interface ManifoldMarket {
   id: string;
@@ -38,6 +45,12 @@ interface ManifoldMarket {
 
 interface ManifoldUser {
   balance: number;
+}
+
+interface ManifoldBetResponse {
+  betId?: string;
+  shares?: number;
+  error?: string;
 }
 
 async function fetchBalance(apiKey: string): Promise<number> {
@@ -59,12 +72,22 @@ async function fetchMarkets(): Promise<ManifoldMarket[]> {
   return res.json() as Promise<ManifoldMarket[]>;
 }
 
+async function fetchMarketById(marketId: string): Promise<ManifoldMarket | null> {
+  try {
+    const res = await fetch(`${API_BASE}/market/${marketId}`);
+    if (!res.ok) return null;
+    return res.json() as Promise<ManifoldMarket>;
+  } catch {
+    return null;
+  }
+}
+
 async function placeBet(
   apiKey: string,
   contractId: string,
   amount: number,
   outcome: "YES" | "NO"
-): Promise<{ betId?: string; error?: string }> {
+): Promise<ManifoldBetResponse> {
   const res = await fetch(`${API_BASE}/bet`, {
     method: "POST",
     headers: {
@@ -73,7 +96,30 @@ async function placeBet(
     },
     body: JSON.stringify({ contractId, amount, outcome }),
   });
-  return res.json() as Promise<{ betId?: string; error?: string }>;
+  return res.json() as Promise<ManifoldBetResponse>;
+}
+
+async function sellMarketShares(
+  apiKey: string,
+  marketId: string,
+  shares?: number
+): Promise<boolean> {
+  try {
+    const body: Record<string, unknown> = { outcome: "YES" };
+    if (shares !== undefined) body["shares"] = shares;
+
+    const res = await fetch(`${API_BASE}/market/${marketId}/sell`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Key ${apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 function filterMarkets(markets: ManifoldMarket[]): ManifoldMarket[] {
@@ -100,16 +146,89 @@ function filterMarkets(markets: ManifoldMarket[]): ManifoldMarket[] {
   });
 }
 
+async function runRiskManagement(apiKey: string): Promise<void> {
+  const state = getState();
+  if (state.bets.length === 0) return;
+
+  // Build per-market position: entry prob (oldest bet) + total shares
+  const marketPositions = new Map<string, { entryProb: number; totalShares: number; question: string }>();
+  for (const bet of [...state.bets].reverse()) {
+    const existing = marketPositions.get(bet.marketId);
+    if (!existing) {
+      marketPositions.set(bet.marketId, {
+        entryProb: bet.probability,
+        totalShares: bet.shares,
+        question: bet.marketQuestion,
+      });
+    } else {
+      existing.totalShares += bet.shares;
+    }
+  }
+
+  const now = Date.now();
+
+  for (const [marketId, position] of marketPositions) {
+    const market = await fetchMarketById(marketId);
+    if (!market || market.isResolved) continue;
+
+    const currentProb = market.probability;
+    const { entryProb, totalShares, question } = position;
+
+    // Rule 1 — Chute brutale: current prob dropped > 15pp below entry → sell all
+    if (currentProb < entryProb - PROB_DROP_ABS) {
+      logger.warn({ marketId, question, entryProb, currentProb }, "Risk: brutal drop → selling all shares");
+      const ok = await sellMarketShares(apiKey, marketId);
+      if (ok) logger.info({ marketId }, "Sold all shares (brutal drop)");
+      continue;
+    }
+
+    // Rule 4 — Clôture imminente: closes in < 48h AND prob still unfavorable → sell all
+    if (market.closeTime && market.closeTime < now + IMMINENT_CLOSE_MS && currentProb < 0.5) {
+      logger.warn({ marketId, question, closeTime: market.closeTime, currentProb }, "Risk: imminent close → selling all shares");
+      const ok = await sellMarketShares(apiKey, marketId);
+      if (ok) logger.info({ marketId }, "Sold all shares (imminent close)");
+      continue;
+    }
+
+    // Rule 2 — Vente partielle: prob crossed 50% and not yet partially sold → sell half
+    if (currentProb >= PROB_PROFIT && !state.partialSoldMarkets.includes(marketId)) {
+      const halfShares = Math.floor(totalShares / 2);
+      if (halfShares > 0) {
+        logger.info({ marketId, question, currentProb, halfShares }, "Risk: profitable → partial sell (50%)");
+        const ok = await sellMarketShares(apiKey, marketId, halfShares);
+        if (ok) {
+          addPartialSoldMarket(marketId);
+          logger.info({ marketId }, "Partial sell done, other half left to run");
+        }
+      }
+    }
+  }
+}
+
 async function runCycle(apiKey: string): Promise<void> {
   logger.info("Bot cycle starting");
 
-  let balance: number;
+  let balance = 0;
   try {
     balance = await fetchBalance(apiKey);
     setBalance(balance);
     logger.info({ balance }, "Balance fetched");
   } catch (err) {
     logger.error({ err }, "Failed to fetch balance");
+  }
+
+  // Run risk management on existing positions first
+  try {
+    await runRiskManagement(apiKey);
+  } catch (err) {
+    logger.error({ err }, "Risk management error");
+  }
+
+  // Rule 3 — Safety balance: skip betting if below threshold
+  if (balance > 0 && balance < SAFETY_BALANCE) {
+    logger.warn({ balance, SAFETY_BALANCE }, "Safety balance reached — skipping bet placement");
+    incrementCycle();
+    return;
   }
 
   let markets: ManifoldMarket[];
@@ -149,12 +268,13 @@ async function runCycle(apiKey: string): Promise<void> {
           marketQuestion: market.question,
           outcome: "YES",
           amount: BET_AMOUNT,
+          shares: result.shares ?? 0,
           probability: market.probability,
           placedAt: new Date().toISOString(),
         });
         const idx = monitoredMarkets.findIndex((mm) => mm.id === market.id);
         if (idx !== -1) monitoredMarkets[idx]!.hasBet = true;
-        logger.info({ betId: result.betId, marketId: market.id }, "Bet placed");
+        logger.info({ betId: result.betId, shares: result.shares, marketId: market.id }, "Bet placed");
       }
     } catch (err) {
       logger.error({ err, marketId: market.id }, "Error placing bet");

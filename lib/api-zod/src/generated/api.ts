@@ -59,6 +59,7 @@ export const GetManifoldBetsResponseItem = zod.object({
   marketQuestion: zod.string(),
   outcome: zod.string(),
   amount: zod.number(),
+  shares: zod.number(),
   probability: zod.number(),
   placedAt: zod.string(),
 });

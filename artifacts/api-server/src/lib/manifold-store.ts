@@ -14,6 +14,7 @@ export interface PlacedBet {
   marketQuestion: string;
   outcome: "YES" | "NO";
   amount: number;
+  shares: number;
   probability: number;
   placedAt: string;
 }
@@ -39,6 +40,7 @@ export interface BotState {
   markets: MonitoredMarket[];
   bets: PlacedBet[];
   balanceHistory: BalancePoint[];
+  partialSoldMarkets: string[];
 }
 
 const MAX_BETS = 500;
@@ -58,6 +60,7 @@ const state: BotState = {
   markets: [],
   bets: [],
   balanceHistory: [],
+  partialSoldMarkets: [],
 };
 
 export function getState(): BotState {
@@ -98,4 +101,10 @@ export function incrementCycle(): void {
 
 export function setNextRunIn(seconds: number): void {
   state.nextRunIn = seconds;
+}
+
+export function addPartialSoldMarket(marketId: string): void {
+  if (!state.partialSoldMarkets.includes(marketId)) {
+    state.partialSoldMarkets.push(marketId);
+  }
 }
