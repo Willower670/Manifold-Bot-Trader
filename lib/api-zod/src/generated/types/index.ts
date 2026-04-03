@@ -6,4 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./balancePoint";
+export * from "./botStatus";
 export * from "./healthStatus";
+export * from "./monitoredMarket";
+export * from "./placedBet";

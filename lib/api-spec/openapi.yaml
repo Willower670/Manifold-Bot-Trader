@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: manifold
+    description: Manifold Markets bot operations
 paths:
   /healthz:
     get:
@@ -24,6 +26,69 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /manifold/status:
+    get:
+      operationId: getManifoldStatus
+      tags: [manifold]
+      summary: Get bot status
+      description: Returns the current bot status including balance and cycle info
+      responses:
+        "200":
+          description: Bot status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BotStatus"
+
+  /manifold/markets:
+    get:
+      operationId: getManifoldMarkets
+      tags: [manifold]
+      summary: Get monitored markets
+      description: Returns the list of markets currently being monitored by the bot
+      responses:
+        "200":
+          description: List of monitored markets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/MonitoredMarket"
+
+  /manifold/bets:
+    get:
+      operationId: getManifoldBets
+      tags: [manifold]
+      summary: Get placed bets
+      description: Returns the list of bets placed by the bot
+      responses:
+        "200":
+          description: List of placed bets
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PlacedBet"
+
+  /manifold/balance-history:
+    get:
+      operationId: getManifoldBalanceHistory
+      tags: [manifold]
+      summary: Get balance history
+      description: Returns the Mana balance over time for charting
+      responses:
+        "200":
+          description: Balance history data points
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/BalancePoint"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +99,105 @@ components:
       required:
         - status
 
+    BotStatus:
+      type: object
+      properties:
+        running:
+          type: boolean
+        currentBalance:
+          type: number
+        totalBetsPlaced:
+          type: integer
+        totalManaSpent:
+          type: number
+        cycleCount:
+          type: integer
+        lastRunAt:
+          type: string
+          nullable: true
+        nextRunIn:
+          type: integer
+          description: Seconds until next cycle
+        thresholdProbability:
+          type: number
+        minVolume:
+          type: number
+        betAmount:
+          type: number
+      required:
+        - running
+        - currentBalance
+        - totalBetsPlaced
+        - totalManaSpent
+        - cycleCount
+        - lastRunAt
+        - nextRunIn
+        - thresholdProbability
+        - minVolume
+        - betAmount
+
+    MonitoredMarket:
+      type: object
+      properties:
+        id:
+          type: string
+        question:
+          type: string
+        probability:
+          type: number
+        volume:
+          type: number
+        url:
+          type: string
+        hasBet:
+          type: boolean
+        lastCheckedAt:
+          type: string
+      required:
+        - id
+        - question
+        - probability
+        - volume
+        - url
+        - hasBet
+        - lastCheckedAt
+
+    PlacedBet:
+      type: object
+      properties:
+        betId:
+          type: string
+        marketId:
+          type: string
+        marketQuestion:
+          type: string
+        outcome:
+          type: string
+        amount:
+          type: number
+        probability:
+          type: number
+        placedAt:
+          type: string
+      required:
+        - betId
+        - marketId
+        - marketQuestion
+        - outcome
+        - amount
+        - probability
+        - placedAt
+
+    BalancePoint:
+      type: object
+      properties:
+        timestamp:
+          type: string
+        balance:
+          type: number
+        label:
+          type: string
+      required:
+        - timestamp
+        - balance
+        - label

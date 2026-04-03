@@ -8,3 +8,43 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface BotStatus {
+  running: boolean;
+  currentBalance: number;
+  totalBetsPlaced: number;
+  totalManaSpent: number;
+  cycleCount: number;
+  lastRunAt: string | null;
+  /** Seconds until next cycle */
+  nextRunIn: number;
+  thresholdProbability: number;
+  minVolume: number;
+  betAmount: number;
+}
+
+export interface MonitoredMarket {
+  id: string;
+  question: string;
+  probability: number;
+  volume: number;
+  url: string;
+  hasBet: boolean;
+  lastCheckedAt: string;
+}
+
+export interface PlacedBet {
+  betId: string;
+  marketId: string;
+  marketQuestion: string;
+  outcome: string;
+  amount: number;
+  probability: number;
+  placedAt: string;
+}
+
+export interface BalancePoint {
+  timestamp: string;
+  balance: number;
+  label: string;
+}

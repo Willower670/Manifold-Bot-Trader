@@ -13,7 +13,13 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 
-import type { HealthStatus } from "./api.schemas";
+import type {
+  BalancePoint,
+  BotStatus,
+  HealthStatus,
+  MonitoredMarket,
+  PlacedBet,
+} from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
 import type { ErrorType } from "../custom-fetch";
@@ -92,6 +98,311 @@ export function useHealthCheck<
   request?: SecondParameter<typeof customFetch>;
 }): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getHealthCheckQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns the current bot status including balance and cycle info
+ * @summary Get bot status
+ */
+export const getGetManifoldStatusUrl = () => {
+  return `/api/manifold/status`;
+};
+
+export const getManifoldStatus = async (
+  options?: RequestInit,
+): Promise<BotStatus> => {
+  return customFetch<BotStatus>(getGetManifoldStatusUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetManifoldStatusQueryKey = () => {
+  return [`/api/manifold/status`] as const;
+};
+
+export const getGetManifoldStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getManifoldStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetManifoldStatusQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getManifoldStatus>>
+  > = ({ signal }) => getManifoldStatus({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldStatus>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetManifoldStatusQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getManifoldStatus>>
+>;
+export type GetManifoldStatusQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get bot status
+ */
+
+export function useGetManifoldStatus<
+  TData = Awaited<ReturnType<typeof getManifoldStatus>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldStatus>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetManifoldStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns the list of markets currently being monitored by the bot
+ * @summary Get monitored markets
+ */
+export const getGetManifoldMarketsUrl = () => {
+  return `/api/manifold/markets`;
+};
+
+export const getManifoldMarkets = async (
+  options?: RequestInit,
+): Promise<MonitoredMarket[]> => {
+  return customFetch<MonitoredMarket[]>(getGetManifoldMarketsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetManifoldMarketsQueryKey = () => {
+  return [`/api/manifold/markets`] as const;
+};
+
+export const getGetManifoldMarketsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getManifoldMarkets>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldMarkets>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetManifoldMarketsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getManifoldMarkets>>
+  > = ({ signal }) => getManifoldMarkets({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldMarkets>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetManifoldMarketsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getManifoldMarkets>>
+>;
+export type GetManifoldMarketsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get monitored markets
+ */
+
+export function useGetManifoldMarkets<
+  TData = Awaited<ReturnType<typeof getManifoldMarkets>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldMarkets>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetManifoldMarketsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns the list of bets placed by the bot
+ * @summary Get placed bets
+ */
+export const getGetManifoldBetsUrl = () => {
+  return `/api/manifold/bets`;
+};
+
+export const getManifoldBets = async (
+  options?: RequestInit,
+): Promise<PlacedBet[]> => {
+  return customFetch<PlacedBet[]>(getGetManifoldBetsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetManifoldBetsQueryKey = () => {
+  return [`/api/manifold/bets`] as const;
+};
+
+export const getGetManifoldBetsQueryOptions = <
+  TData = Awaited<ReturnType<typeof getManifoldBets>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldBets>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetManifoldBetsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getManifoldBets>>> = ({
+    signal,
+  }) => getManifoldBets({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldBets>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetManifoldBetsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getManifoldBets>>
+>;
+export type GetManifoldBetsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get placed bets
+ */
+
+export function useGetManifoldBets<
+  TData = Awaited<ReturnType<typeof getManifoldBets>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldBets>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetManifoldBetsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Returns the Mana balance over time for charting
+ * @summary Get balance history
+ */
+export const getGetManifoldBalanceHistoryUrl = () => {
+  return `/api/manifold/balance-history`;
+};
+
+export const getManifoldBalanceHistory = async (
+  options?: RequestInit,
+): Promise<BalancePoint[]> => {
+  return customFetch<BalancePoint[]>(getGetManifoldBalanceHistoryUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetManifoldBalanceHistoryQueryKey = () => {
+  return [`/api/manifold/balance-history`] as const;
+};
+
+export const getGetManifoldBalanceHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getManifoldBalanceHistory>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldBalanceHistory>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetManifoldBalanceHistoryQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getManifoldBalanceHistory>>
+  > = ({ signal }) => getManifoldBalanceHistory({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldBalanceHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetManifoldBalanceHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getManifoldBalanceHistory>>
+>;
+export type GetManifoldBalanceHistoryQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get balance history
+ */
+
+export function useGetManifoldBalanceHistory<
+  TData = Awaited<ReturnType<typeof getManifoldBalanceHistory>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getManifoldBalanceHistory>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetManifoldBalanceHistoryQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

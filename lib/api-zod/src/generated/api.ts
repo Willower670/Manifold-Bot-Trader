@@ -14,3 +14,65 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * Returns the current bot status including balance and cycle info
+ * @summary Get bot status
+ */
+export const GetManifoldStatusResponse = zod.object({
+  running: zod.boolean(),
+  currentBalance: zod.number(),
+  totalBetsPlaced: zod.number(),
+  totalManaSpent: zod.number(),
+  cycleCount: zod.number(),
+  lastRunAt: zod.string().nullable(),
+  nextRunIn: zod.number().describe("Seconds until next cycle"),
+  thresholdProbability: zod.number(),
+  minVolume: zod.number(),
+  betAmount: zod.number(),
+});
+
+/**
+ * Returns the list of markets currently being monitored by the bot
+ * @summary Get monitored markets
+ */
+export const GetManifoldMarketsResponseItem = zod.object({
+  id: zod.string(),
+  question: zod.string(),
+  probability: zod.number(),
+  volume: zod.number(),
+  url: zod.string(),
+  hasBet: zod.boolean(),
+  lastCheckedAt: zod.string(),
+});
+export const GetManifoldMarketsResponse = zod.array(
+  GetManifoldMarketsResponseItem,
+);
+
+/**
+ * Returns the list of bets placed by the bot
+ * @summary Get placed bets
+ */
+export const GetManifoldBetsResponseItem = zod.object({
+  betId: zod.string(),
+  marketId: zod.string(),
+  marketQuestion: zod.string(),
+  outcome: zod.string(),
+  amount: zod.number(),
+  probability: zod.number(),
+  placedAt: zod.string(),
+});
+export const GetManifoldBetsResponse = zod.array(GetManifoldBetsResponseItem);
+
+/**
+ * Returns the Mana balance over time for charting
+ * @summary Get balance history
+ */
+export const GetManifoldBalanceHistoryResponseItem = zod.object({
+  timestamp: zod.string(),
+  balance: zod.number(),
+  label: zod.string(),
+});
+export const GetManifoldBalanceHistoryResponse = zod.array(
+  GetManifoldBalanceHistoryResponseItem,
+);
