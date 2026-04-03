@@ -15,6 +15,12 @@ const THRESHOLD = 0.35;
 const MIN_VOLUME = 50;
 const BET_AMOUNT = 10;
 
+const MIN_UNIQUE_BETTORS = 10;
+const MIN_LIQUIDITY = 100;
+const MIN_CLOSE_HOURS = 48;
+const MAX_CLOSE_DAYS = 365;
+const MIN_AGE_HOURS = 24;
+
 interface ManifoldMarket {
   id: string;
   question: string;
@@ -23,6 +29,9 @@ interface ManifoldMarket {
   volume: number;
   isResolved: boolean;
   closeTime?: number;
+  createdTime?: number;
+  uniqueBettorCount?: number;
+  totalLiquidity?: number;
   url?: string;
   slug?: string;
 }
@@ -69,9 +78,25 @@ async function placeBet(
 
 function filterMarkets(markets: ManifoldMarket[]): ManifoldMarket[] {
   const now = Date.now();
+  const minCloseTime = now + MIN_CLOSE_HOURS * 3600 * 1000;
+  const maxCloseTime = now + MAX_CLOSE_DAYS * 24 * 3600 * 1000;
+  const minCreatedTime = now - MIN_AGE_HOURS * 3600 * 1000;
+
   return markets.filter((m) => {
-    const isActive = !m.isResolved && (!m.closeTime || m.closeTime > now);
-    return isActive && m.outcomeType === "BINARY" && m.probability < THRESHOLD && m.volume > MIN_VOLUME;
+    if (m.isResolved) return false;
+    if (m.outcomeType !== "BINARY") return false;
+    if (m.probability >= THRESHOLD) return false;
+    if (m.volume <= MIN_VOLUME) return false;
+
+    if (!m.closeTime || m.closeTime < minCloseTime || m.closeTime > maxCloseTime) return false;
+
+    if (m.createdTime && m.createdTime > minCreatedTime) return false;
+
+    if ((m.uniqueBettorCount ?? 0) < MIN_UNIQUE_BETTORS) return false;
+
+    if ((m.totalLiquidity ?? 0) < MIN_LIQUIDITY) return false;
+
+    return true;
   });
 }
 
