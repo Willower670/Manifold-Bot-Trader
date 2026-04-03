@@ -1,17 +1,28 @@
 import { BotStatus } from "@workspace/api-client-react/src/generated/api.schemas";
-import { usePostManifoldToggle } from "@workspace/api-client-react";
+import { usePostManifoldToggle, usePostManifoldSellAll } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 
 export function BotStatusPanel({ status }: { status?: BotStatus }) {
   const [ticks, setTicks] = useState(0);
+  const [sellResult, setSellResult] = useState<{ sold: number; failed: number; totalReceived: number } | null>(null);
   const queryClient = useQueryClient();
 
-  const { mutate: toggle, isPending } = usePostManifoldToggle({
+  const { mutate: toggle, isPending: isToggling } = usePostManifoldToggle({
     mutation: {
       onSuccess: () => {
         void queryClient.invalidateQueries({ queryKey: ["/api/manifold/status"] as const });
+      },
+    },
+  });
+
+  const { mutate: sellAll, isPending: isSelling } = usePostManifoldSellAll({
+    mutation: {
+      onSuccess: (data) => {
+        setSellResult(data);
+        void queryClient.invalidateQueries({ queryKey: ["/api/manifold/status"] as const });
+        setTimeout(() => setSellResult(null), 6000);
       },
     },
   });
@@ -28,6 +39,7 @@ export function BotStatusPanel({ status }: { status?: BotStatus }) {
   }
 
   const displayCountdown = Math.max(0, status.nextRunIn - (ticks % 3));
+  const isPending = isToggling || isSelling;
 
   return (
     <div className="bg-card border border-border rounded p-4 flex flex-col h-full justify-between text-sm">
@@ -68,20 +80,41 @@ export function BotStatusPanel({ status }: { status?: BotStatus }) {
         </div>
       </div>
 
-      <button
-        onClick={() => toggle({})}
-        disabled={isPending}
-        className={[
-          "w-full text-xs font-bold py-1.5 rounded border transition-colors tracking-wider uppercase",
-          isPending
-            ? "opacity-50 cursor-not-allowed border-muted text-muted-foreground"
-            : status.running
-            ? "border-red-500/40 text-red-400 bg-red-500/10 hover:bg-red-500/20"
-            : "border-emerald-500/40 text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20",
-        ].join(" ")}
-      >
-        {isPending ? "..." : status.running ? "⏹ STOP BOT" : "▶ START BOT"}
-      </button>
+      {sellResult && (
+        <div className="mb-2 text-[10px] border border-amber-500/30 bg-amber-500/10 rounded px-2 py-1.5 text-amber-400">
+          SOLD: {sellResult.sold} mkts · FAILED: {sellResult.failed} · +M$ {sellResult.totalReceived.toFixed(2)}
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        <button
+          onClick={() => toggle({})}
+          disabled={isPending}
+          className={[
+            "w-full text-xs font-bold py-1.5 rounded border transition-colors tracking-wider uppercase",
+            isPending
+              ? "opacity-50 cursor-not-allowed border-muted text-muted-foreground"
+              : status.running
+              ? "border-red-500/40 text-red-400 bg-red-500/10 hover:bg-red-500/20"
+              : "border-emerald-500/40 text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20",
+          ].join(" ")}
+        >
+          {isToggling ? "..." : status.running ? "⏹ STOP BOT" : "▶ START BOT"}
+        </button>
+
+        <button
+          onClick={() => sellAll({})}
+          disabled={isPending}
+          className={[
+            "w-full text-xs font-bold py-1.5 rounded border transition-colors tracking-wider uppercase",
+            isPending
+              ? "opacity-50 cursor-not-allowed border-muted text-muted-foreground"
+              : "border-amber-500/40 text-amber-400 bg-amber-500/10 hover:bg-amber-500/20",
+          ].join(" ")}
+        >
+          {isSelling ? "SELLING..." : "💰 SELL ALL SHARES"}
+        </button>
+      </div>
     </div>
   );
 }

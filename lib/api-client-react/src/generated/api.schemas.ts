@@ -43,6 +43,15 @@ export interface PlacedBet {
   placedAt: string;
 }
 
+export interface SellAllResult {
+  /** Number of markets where shares were successfully sold */
+  sold: number;
+  /** Number of markets where selling failed */
+  failed: number;
+  /** Total Mana received from all sales */
+  totalReceived: number;
+}
+
 export interface BalancePoint {
   timestamp: string;
   balance: number;

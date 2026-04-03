@@ -22,6 +22,7 @@ import type {
   HealthStatus,
   MonitoredMarket,
   PlacedBet,
+  SellAllResult,
 } from "./api.schemas";
 
 import { customFetch } from "../custom-fetch";
@@ -336,6 +337,88 @@ export function useGetManifoldBets<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Sells all YES shares held in every market where the bot has placed bets
+ * @summary Sell all shares
+ */
+export const getPostManifoldSellAllUrl = () => {
+  return `/api/manifold/sell-all`;
+};
+
+export const postManifoldSellAll = async (
+  options?: RequestInit,
+): Promise<SellAllResult> => {
+  return customFetch<SellAllResult>(getPostManifoldSellAllUrl(), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getPostManifoldSellAllMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postManifoldSellAll>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof postManifoldSellAll>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["postManifoldSellAll"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof postManifoldSellAll>>,
+    void
+  > = () => {
+    return postManifoldSellAll(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PostManifoldSellAllMutationResult = NonNullable<
+  Awaited<ReturnType<typeof postManifoldSellAll>>
+>;
+
+export type PostManifoldSellAllMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Sell all shares
+ */
+export const usePostManifoldSellAll = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof postManifoldSellAll>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof postManifoldSellAll>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getPostManifoldSellAllMutationOptions(options));
+};
 
 /**
  * Starts or stops the bot depending on its current state

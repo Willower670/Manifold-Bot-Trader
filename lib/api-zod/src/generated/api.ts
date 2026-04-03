@@ -65,6 +65,18 @@ export const GetManifoldBetsResponseItem = zod.object({
 export const GetManifoldBetsResponse = zod.array(GetManifoldBetsResponseItem);
 
 /**
+ * Sells all YES shares held in every market where the bot has placed bets
+ * @summary Sell all shares
+ */
+export const PostManifoldSellAllResponse = zod.object({
+  sold: zod
+    .number()
+    .describe("Number of markets where shares were successfully sold"),
+  failed: zod.number().describe("Number of markets where selling failed"),
+  totalReceived: zod.number().describe("Total Mana received from all sales"),
+});
+
+/**
  * Starts or stops the bot depending on its current state
  * @summary Toggle bot on/off
  */

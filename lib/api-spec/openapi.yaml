@@ -73,6 +73,20 @@ paths:
                 items:
                   $ref: "#/components/schemas/PlacedBet"
 
+  /manifold/sell-all:
+    post:
+      operationId: postManifoldSellAll
+      tags: [manifold]
+      summary: Sell all shares
+      description: Sells all YES shares held in every market where the bot has placed bets
+      responses:
+        "200":
+          description: Result of the sell-all operation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SellAllResult"
+
   /manifold/toggle:
     post:
       operationId: postManifoldToggle
@@ -201,6 +215,23 @@ components:
         - amount
         - probability
         - placedAt
+
+    SellAllResult:
+      type: object
+      properties:
+        sold:
+          type: integer
+          description: Number of markets where shares were successfully sold
+        failed:
+          type: integer
+          description: Number of markets where selling failed
+        totalReceived:
+          type: number
+          description: Total Mana received from all sales
+      required:
+        - sold
+        - failed
+        - totalReceived
 
     BalancePoint:
       type: object
