@@ -23,6 +23,14 @@ export interface BotStatus {
   betAmount: number;
 }
 
+export type MonitoredMarketBetDirection =
+  (typeof MonitoredMarketBetDirection)[keyof typeof MonitoredMarketBetDirection];
+
+export const MonitoredMarketBetDirection = {
+  YES: "YES",
+  NO: "NO",
+} as const;
+
 export interface MonitoredMarket {
   id: string;
   question: string;
@@ -30,6 +38,7 @@ export interface MonitoredMarket {
   volume: number;
   url: string;
   hasBet: boolean;
+  betDirection?: MonitoredMarketBetDirection;
   lastCheckedAt: string;
 }
 

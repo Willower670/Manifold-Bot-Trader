@@ -13,7 +13,8 @@ import {
 
 const API_BASE = "https://api.manifold.markets/v0";
 const INTERVAL_MS = 60_000;
-const THRESHOLD = 0.35;
+const YES_THRESHOLD = 0.35;
+const NO_THRESHOLD = 0.65;
 const MIN_VOLUME = 50;
 const BET_AMOUNT = 10;
 
@@ -24,8 +25,7 @@ const MAX_CLOSE_DAYS = 365;
 const MIN_AGE_HOURS = 24;
 
 const SAFETY_BALANCE = BET_AMOUNT;
-const PROB_DROP_ABS = 0.15;
-const PROB_PROFIT = 0.50;
+const PROB_MOVE_ABS = 0.15;
 const IMMINENT_CLOSE_MS = 48 * 3600 * 1000;
 
 interface ManifoldMarket {
@@ -57,18 +57,14 @@ async function fetchBalance(apiKey: string): Promise<number> {
   const res = await fetch(`${API_BASE}/me`, {
     headers: { Authorization: `Key ${apiKey}` },
   });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch balance: ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`Failed to fetch balance: ${res.status}`);
   const user = (await res.json()) as ManifoldUser;
   return user.balance;
 }
 
 async function fetchMarkets(): Promise<ManifoldMarket[]> {
   const res = await fetch(`${API_BASE}/markets?limit=1000`);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch markets: ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`Failed to fetch markets: ${res.status}`);
   return res.json() as Promise<ManifoldMarket[]>;
 }
 
@@ -90,10 +86,7 @@ async function placeBet(
 ): Promise<ManifoldBetResponse> {
   const res = await fetch(`${API_BASE}/bet`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Key ${apiKey}`,
-    },
+    headers: { "Content-Type": "application/json", Authorization: `Key ${apiKey}` },
     body: JSON.stringify({ contractId, amount, outcome }),
   });
   return res.json() as Promise<ManifoldBetResponse>;
@@ -102,18 +95,15 @@ async function placeBet(
 async function sellMarketShares(
   apiKey: string,
   marketId: string,
+  outcome: "YES" | "NO",
   shares?: number
 ): Promise<boolean> {
   try {
-    const body: Record<string, unknown> = { outcome: "YES" };
+    const body: Record<string, unknown> = { outcome };
     if (shares !== undefined) body["shares"] = shares;
-
     const res = await fetch(`${API_BASE}/market/${marketId}/sell`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Key ${apiKey}`,
-      },
+      headers: { "Content-Type": "application/json", Authorization: `Key ${apiKey}` },
       body: JSON.stringify(body),
     });
     return res.ok;
@@ -122,7 +112,7 @@ async function sellMarketShares(
   }
 }
 
-function filterMarkets(markets: ManifoldMarket[]): ManifoldMarket[] {
+function applyQualityFilters(markets: ManifoldMarket[]): ManifoldMarket[] {
   const now = Date.now();
   const minCloseTime = now + MIN_CLOSE_HOURS * 3600 * 1000;
   const maxCloseTime = now + MAX_CLOSE_DAYS * 24 * 3600 * 1000;
@@ -131,31 +121,44 @@ function filterMarkets(markets: ManifoldMarket[]): ManifoldMarket[] {
   return markets.filter((m) => {
     if (m.isResolved) return false;
     if (m.outcomeType !== "BINARY") return false;
-    if (m.probability >= THRESHOLD) return false;
     if (m.volume <= MIN_VOLUME) return false;
-
     if (!m.closeTime || m.closeTime < minCloseTime || m.closeTime > maxCloseTime) return false;
-
     if (m.createdTime && m.createdTime > minCreatedTime) return false;
-
     if ((m.uniqueBettorCount ?? 0) < MIN_UNIQUE_BETTORS) return false;
-
     if ((m.totalLiquidity ?? 0) < MIN_LIQUIDITY) return false;
-
     return true;
   });
+}
+
+function filterMarketsYes(markets: ManifoldMarket[]): ManifoldMarket[] {
+  return applyQualityFilters(markets).filter((m) => m.probability < YES_THRESHOLD);
+}
+
+function filterMarketsNo(markets: ManifoldMarket[]): ManifoldMarket[] {
+  return applyQualityFilters(markets).filter((m) => m.probability > NO_THRESHOLD);
 }
 
 async function runRiskManagement(apiKey: string): Promise<void> {
   const state = getState();
   if (state.bets.length === 0) return;
 
-  // Build per-market position: entry prob (oldest bet) + total shares
-  const marketPositions = new Map<string, { entryProb: number; totalShares: number; question: string }>();
+  type Position = {
+    marketId: string;
+    outcome: "YES" | "NO";
+    entryProb: number;
+    totalShares: number;
+    question: string;
+  };
+
+  // Aggregate positions by `marketId-outcome` — oldest bet = entry price
+  const positions = new Map<string, Position>();
   for (const bet of [...state.bets].reverse()) {
-    const existing = marketPositions.get(bet.marketId);
+    const key = `${bet.marketId}-${bet.outcome}`;
+    const existing = positions.get(key);
     if (!existing) {
-      marketPositions.set(bet.marketId, {
+      positions.set(key, {
+        marketId: bet.marketId,
+        outcome: bet.outcome as "YES" | "NO",
         entryProb: bet.probability,
         totalShares: bet.shares,
         question: bet.marketQuestion,
@@ -166,39 +169,56 @@ async function runRiskManagement(apiKey: string): Promise<void> {
   }
 
   const now = Date.now();
+  const marketCache = new Map<string, ManifoldMarket | null>();
 
-  for (const [marketId, position] of marketPositions) {
-    const market = await fetchMarketById(marketId);
+  for (const [key, position] of positions) {
+    let market = marketCache.get(position.marketId);
+    if (market === undefined) {
+      market = await fetchMarketById(position.marketId);
+      marketCache.set(position.marketId, market);
+    }
     if (!market || market.isResolved) continue;
 
+    const { marketId, outcome, entryProb, totalShares, question } = position;
     const currentProb = market.probability;
-    const { entryProb, totalShares, question } = position;
+    const isYes = outcome === "YES";
 
-    // Rule 1 — Chute brutale: current prob dropped > 15pp below entry → sell all
-    if (currentProb < entryProb - PROB_DROP_ABS) {
-      logger.warn({ marketId, question, entryProb, currentProb }, "Risk: brutal drop → selling all shares");
-      const ok = await sellMarketShares(apiKey, marketId);
-      if (ok) logger.info({ marketId }, "Sold all shares (brutal drop)");
+    // Rule 1 — Mouvement adverse > 15pp
+    // YES: bad if prob fell more than 15pp below entry
+    // NO:  bad if prob rose more than 15pp above entry
+    const isAdverse = isYes
+      ? currentProb < entryProb - PROB_MOVE_ABS
+      : currentProb > entryProb + PROB_MOVE_ABS;
+
+    if (isAdverse) {
+      logger.warn({ marketId, outcome, question, entryProb, currentProb }, "Risk: adverse move → sell all");
+      const ok = await sellMarketShares(apiKey, marketId, outcome);
+      if (ok) logger.info({ marketId, outcome }, "Sold all (adverse move)");
       continue;
     }
 
-    // Rule 4 — Clôture imminente: closes in < 48h AND prob still unfavorable → sell all
-    if (market.closeTime && market.closeTime < now + IMMINENT_CLOSE_MS && currentProb < 0.5) {
-      logger.warn({ marketId, question, closeTime: market.closeTime, currentProb }, "Risk: imminent close → selling all shares");
-      const ok = await sellMarketShares(apiKey, marketId);
-      if (ok) logger.info({ marketId }, "Sold all shares (imminent close)");
+    // Rule 2 — Clôture imminente en territoire défavorable
+    // YES: unfavorable = prob < 50%; NO: unfavorable = prob > 50%
+    const isImminent = market.closeTime && market.closeTime < now + IMMINENT_CLOSE_MS;
+    const isUnfavorable = isYes ? currentProb < 0.5 : currentProb > 0.5;
+    if (isImminent && isUnfavorable) {
+      logger.warn({ marketId, outcome, currentProb }, "Risk: imminent close + unfavorable → sell all");
+      const ok = await sellMarketShares(apiKey, marketId, outcome);
+      if (ok) logger.info({ marketId, outcome }, "Sold all (imminent close)");
       continue;
     }
 
-    // Rule 2 — Vente partielle: prob crossed 50% and not yet partially sold → sell half
-    if (currentProb >= PROB_PROFIT && !state.partialSoldMarkets.includes(marketId)) {
+    // Rule 3 — Prise de bénéfice partielle (50% des parts)
+    // YES: profitable when prob >= 50%; NO: profitable when prob <= 50%
+    const isProfitable = isYes ? currentProb >= 0.5 : currentProb <= 0.5;
+    if (isProfitable && !state.partialSoldMarkets.includes(key)) {
       const halfShares = Math.floor(totalShares / 2);
       if (halfShares > 0) {
-        logger.info({ marketId, question, currentProb, halfShares }, "Risk: profitable → partial sell (50%)");
-        const ok = await sellMarketShares(apiKey, marketId, halfShares);
+        logger.info({ marketId, outcome, currentProb, halfShares }, "Risk: profitable → partial sell 50%");
+        const ok = await sellMarketShares(apiKey, marketId, outcome, halfShares);
         if (ok) {
-          addPartialSoldMarket(marketId);
-          logger.info({ marketId }, "Partial sell done, other half left to run");
+          addPartialSoldMarket(key);
+          logger.info({ marketId, outcome }, "Partial sell done");
         }
       }
     }
@@ -217,14 +237,12 @@ async function runCycle(apiKey: string): Promise<void> {
     logger.error({ err }, "Failed to fetch balance");
   }
 
-  // Run risk management on existing positions first
   try {
     await runRiskManagement(apiKey);
   } catch (err) {
     logger.error({ err }, "Risk management error");
   }
 
-  // Rule 3 — Safety balance: skip betting if below threshold
   if (balance > 0 && balance < SAFETY_BALANCE) {
     logger.warn({ balance, SAFETY_BALANCE }, "Safety balance reached — skipping bet placement");
     incrementCycle();
@@ -239,28 +257,46 @@ async function runCycle(apiKey: string): Promise<void> {
     return;
   }
 
-  const eligible = filterMarkets(markets);
-  logger.info({ total: markets.length, eligible: eligible.length }, "Markets filtered");
+  const eligibleYes = filterMarketsYes(markets);
+  const eligibleNo = filterMarketsNo(markets);
+  logger.info(
+    { total: markets.length, eligibleYes: eligibleYes.length, eligibleNo: eligibleNo.length },
+    "Markets filtered"
+  );
 
   const now = new Date().toISOString();
-  const monitoredMarkets: MonitoredMarket[] = eligible.map((m) => ({
+
+  const monitoredYes: MonitoredMarket[] = eligibleYes.map((m) => ({
     id: m.id,
     question: m.question,
     probability: m.probability,
     volume: m.volume,
     url: m.url ?? `https://manifold.markets/market/${m.slug ?? m.id}`,
     hasBet: false,
+    betDirection: "YES" as const,
     lastCheckedAt: now,
   }));
 
-  setMarkets(monitoredMarkets);
+  const monitoredNo: MonitoredMarket[] = eligibleNo.map((m) => ({
+    id: m.id,
+    question: m.question,
+    probability: m.probability,
+    volume: m.volume,
+    url: m.url ?? `https://manifold.markets/market/${m.slug ?? m.id}`,
+    hasBet: false,
+    betDirection: "NO" as const,
+    lastCheckedAt: now,
+  }));
 
-  for (const market of eligible) {
-    logger.info({ marketId: market.id, question: market.question, probability: market.probability }, "Placing bet");
+  const allMonitored = [...monitoredYes, ...monitoredNo];
+  setMarkets(allMonitored);
+
+  // Place YES bets
+  for (const market of eligibleYes) {
     try {
       const result = await placeBet(apiKey, market.id, BET_AMOUNT, "YES");
       if (result.error) {
-        logger.warn({ error: result.error, marketId: market.id }, "Bet rejected");
+        logger.warn({ error: result.error, marketId: market.id }, "YES bet rejected");
       } else {
         addBet({
           betId: result.betId ?? `unknown-${Date.now()}`,
@@ -272,16 +308,42 @@ async function runCycle(apiKey: string): Promise<void> {
           probability: market.probability,
           placedAt: new Date().toISOString(),
         });
-        const idx = monitoredMarkets.findIndex((mm) => mm.id === market.id);
-        if (idx !== -1) monitoredMarkets[idx]!.hasBet = true;
-        logger.info({ betId: result.betId, shares: result.shares, marketId: market.id }, "Bet placed");
+        const idx = allMonitored.findIndex((mm) => mm.id === market.id);
+        if (idx !== -1) allMonitored[idx]!.hasBet = true;
+        logger.info({ betId: result.betId, marketId: market.id, prob: market.probability }, "YES bet placed");
       }
     } catch (err) {
-      logger.error({ err, marketId: market.id }, "Error placing bet");
+      logger.error({ err, marketId: market.id }, "Error placing YES bet");
     }
   }
 
-  setMarkets(monitoredMarkets);
+  // Place NO bets
+  for (const market of eligibleNo) {
+    try {
+      const result = await placeBet(apiKey, market.id, BET_AMOUNT, "NO");
+      if (result.error) {
+        logger.warn({ error: result.error, marketId: market.id }, "NO bet rejected");
+      } else {
+        addBet({
+          betId: result.betId ?? `unknown-${Date.now()}`,
+          marketId: market.id,
+          marketQuestion: market.question,
+          outcome: "NO",
+          amount: BET_AMOUNT,
+          shares: result.shares ?? 0,
+          probability: market.probability,
+          placedAt: new Date().toISOString(),
+        });
+        const idx = allMonitored.findIndex((mm) => mm.id === market.id);
+        if (idx !== -1) allMonitored[idx]!.hasBet = true;
+        logger.info({ betId: result.betId, marketId: market.id, prob: market.probability }, "NO bet placed");
+      }
+    } catch (err) {
+      logger.error({ err, marketId: market.id }, "Error placing NO bet");
+    }
+  }
+
+  setMarkets(allMonitored);
   incrementCycle();
 
   try {
@@ -315,14 +377,11 @@ export function startBotService(): void {
 
   nextRunTimer = setInterval(() => {
     secondsUntilNext = Math.max(0, secondsUntilNext - 1);
-    if (secondsUntilNext === 0) {
-      secondsUntilNext = INTERVAL_MS / 1000;
-    }
+    if (secondsUntilNext === 0) secondsUntilNext = INTERVAL_MS / 1000;
     setNextRunIn(secondsUntilNext);
   }, 1000);
 
   secondsUntilNext = INTERVAL_MS / 1000;
-
   logger.info("Manifold bot service started");
 }
 

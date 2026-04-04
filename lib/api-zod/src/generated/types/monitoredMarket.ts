@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { MonitoredMarketBetDirection } from "./monitoredMarketBetDirection";
 
 export interface MonitoredMarket {
   id: string;
@@ -13,5 +14,6 @@ export interface MonitoredMarket {
   volume: number;
   url: string;
   hasBet: boolean;
+  betDirection?: MonitoredMarketBetDirection;
   lastCheckedAt: string;
 }

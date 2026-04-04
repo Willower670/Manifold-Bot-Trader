@@ -43,6 +43,7 @@ export const GetManifoldMarketsResponseItem = zod.object({
   volume: zod.number(),
   url: zod.string(),
   hasBet: zod.boolean(),
+  betDirection: zod.enum(["YES", "NO"]).optional(),
   lastCheckedAt: zod.string(),
 });
 export const GetManifoldMarketsResponse = zod.array(

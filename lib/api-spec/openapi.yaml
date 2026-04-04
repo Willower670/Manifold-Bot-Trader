@@ -179,6 +179,9 @@ components:
           type: string
         hasBet:
           type: boolean
+        betDirection:
+          type: string
+          enum: [YES, NO]
         lastCheckedAt:
           type: string
       required:

@@ -10,5 +10,6 @@ export * from "./balancePoint";
 export * from "./botStatus";
 export * from "./healthStatus";
 export * from "./monitoredMarket";
+export * from "./monitoredMarketBetDirection";
 export * from "./placedBet";
 export * from "./sellAllResult";

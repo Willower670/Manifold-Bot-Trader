@@ -5,6 +5,7 @@ export interface MonitoredMarket {
   volume: number;
   url: string;
   hasBet: boolean;
+  betDirection: "YES" | "NO";
   lastCheckedAt: string;
 }
 
