@@ -27,6 +27,7 @@ const MIN_AGE_HOURS = 24;
 const SAFETY_BALANCE = BET_AMOUNT;
 const PROB_MOVE_ABS = 0.15;
 const IMMINENT_CLOSE_MS = 48 * 3600 * 1000;
+const MAX_BETS_PER_CYCLE = 5;
 
 interface ManifoldMarket {
   id: string;
@@ -90,6 +91,43 @@ async function placeBet(
     body: JSON.stringify({ contractId, amount, outcome }),
   });
   return res.json() as Promise<ManifoldBetResponse>;
+}
+
+async function fetchExistingPositions(apiKey: string): Promise<Set<string>> {
+  try {
+    const meRes = await fetch(`${API_BASE}/me`, {
+      headers: { Authorization: `Key ${apiKey}` },
+    });
+    if (!meRes.ok) return new Set();
+    const me = (await meRes.json()) as { id: string };
+
+    const betsRes = await fetch(
+      `${API_BASE}/bets?userId=${me.id}&filterRedemptions=true&limit=1000`,
+      { headers: { Authorization: `Key ${apiKey}` } }
+    );
+    if (!betsRes.ok) return new Set();
+
+    const bets = (await betsRes.json()) as Array<{
+      contractId: string;
+      shares: number;
+      isSold?: boolean;
+      isRedemption?: boolean;
+    }>;
+
+    const netShares = new Map<string, number>();
+    for (const bet of bets) {
+      if (bet.isRedemption || bet.isSold) continue;
+      netShares.set(bet.contractId, (netShares.get(bet.contractId) ?? 0) + bet.shares);
+    }
+
+    const positions = new Set<string>();
+    for (const [contractId, net] of netShares) {
+      if (net > 0) positions.add(contractId);
+    }
+    return positions;
+  } catch {
+    return new Set();
+  }
 }
 
 async function sellMarketShares(
@@ -259,20 +297,45 @@ async function runCycle(apiKey: string): Promise<void> {
 
   const eligibleYes = filterMarketsYes(markets);
   const eligibleNo = filterMarketsNo(markets);
+
+  // Fetch real open positions from Manifold to skip markets already held
+  const existingPositions = await fetchExistingPositions(apiKey).catch(() => new Set<string>());
+  logger.info({ existingPositions: existingPositions.size }, "Existing positions fetched");
+
+  // Filter out markets where we already have an open position
+  const newYes = eligibleYes.filter((m) => !existingPositions.has(m.id));
+  const newNo = eligibleNo.filter((m) => !existingPositions.has(m.id));
+
+  // Rank all candidates by distance from 50% (most mispriced = highest priority)
+  // YES at 10% → score 0.40; NO at 85% → score 0.35
+  type Candidate = { market: ManifoldMarket; outcome: "YES" | "NO"; score: number };
+  const candidates: Candidate[] = [
+    ...newYes.map((m) => ({ market: m, outcome: "YES" as const, score: 0.5 - m.probability })),
+    ...newNo.map((m) => ({ market: m, outcome: "NO" as const, score: m.probability - 0.5 })),
+  ].sort((a, b) => b.score - a.score).slice(0, MAX_BETS_PER_CYCLE);
+
   logger.info(
-    { total: markets.length, eligibleYes: eligibleYes.length, eligibleNo: eligibleNo.length },
-    "Markets filtered"
+    {
+      total: markets.length,
+      eligibleYes: eligibleYes.length,
+      eligibleNo: eligibleNo.length,
+      newYes: newYes.length,
+      newNo: newNo.length,
+      selected: candidates.length,
+    },
+    "Markets filtered — top candidates selected"
   );
 
   const now = new Date().toISOString();
 
+  // Monitored = all eligible markets (for display), candidates = those we'll actually bet on
   const monitoredYes: MonitoredMarket[] = eligibleYes.map((m) => ({
     id: m.id,
     question: m.question,
     probability: m.probability,
     volume: m.volume,
     url: m.url ?? `https://manifold.markets/market/${m.slug ?? m.id}`,
-    hasBet: false,
+    hasBet: existingPositions.has(m.id),
     betDirection: "YES" as const,
     lastCheckedAt: now,
   }));
@@ -283,7 +346,7 @@ async function runCycle(apiKey: string): Promise<void> {
     probability: m.probability,
     volume: m.volume,
     url: m.url ?? `https://manifold.markets/market/${m.slug ?? m.id}`,
-    hasBet: false,
+    hasBet: existingPositions.has(m.id),
     betDirection: "NO" as const,
     lastCheckedAt: now,
   }));
@@ -291,55 +354,32 @@ async function runCycle(apiKey: string): Promise<void> {
   const allMonitored = [...monitoredYes, ...monitoredNo];
   setMarkets(allMonitored);
 
-  // Place YES bets
-  for (const market of eligibleYes) {
+  // Place bets only on the top MAX_BETS_PER_CYCLE candidates
+  for (const { market, outcome } of candidates) {
     try {
-      const result = await placeBet(apiKey, market.id, BET_AMOUNT, "YES");
+      const result = await placeBet(apiKey, market.id, BET_AMOUNT, outcome);
       if (result.error) {
-        logger.warn({ error: result.error, marketId: market.id }, "YES bet rejected");
+        logger.warn({ error: result.error, marketId: market.id, outcome }, "Bet rejected");
       } else {
         addBet({
           betId: result.betId ?? `unknown-${Date.now()}`,
           marketId: market.id,
           marketQuestion: market.question,
-          outcome: "YES",
+          outcome,
           amount: BET_AMOUNT,
           shares: result.shares ?? 0,
           probability: market.probability,
           placedAt: new Date().toISOString(),
         });
-        const idx = allMonitored.findIndex((mm) => mm.id === market.id);
+        const idx = allMonitored.findIndex((mm) => mm.id === market.id && mm.betDirection === outcome);
         if (idx !== -1) allMonitored[idx]!.hasBet = true;
-        logger.info({ betId: result.betId, marketId: market.id, prob: market.probability }, "YES bet placed");
+        logger.info(
+          { betId: result.betId, marketId: market.id, outcome, prob: market.probability, score: (outcome === "YES" ? 0.5 - market.probability : market.probability - 0.5).toFixed(3) },
+          `${outcome} bet placed`
+        );
       }
     } catch (err) {
-      logger.error({ err, marketId: market.id }, "Error placing YES bet");
-    }
-  }
-
-  // Place NO bets
-  for (const market of eligibleNo) {
-    try {
-      const result = await placeBet(apiKey, market.id, BET_AMOUNT, "NO");
-      if (result.error) {
-        logger.warn({ error: result.error, marketId: market.id }, "NO bet rejected");
-      } else {
-        addBet({
-          betId: result.betId ?? `unknown-${Date.now()}`,
-          marketId: market.id,
-          marketQuestion: market.question,
-          outcome: "NO",
-          amount: BET_AMOUNT,
-          shares: result.shares ?? 0,
-          probability: market.probability,
-          placedAt: new Date().toISOString(),
-        });
-        const idx = allMonitored.findIndex((mm) => mm.id === market.id);
-        if (idx !== -1) allMonitored[idx]!.hasBet = true;
-        logger.info({ betId: result.betId, marketId: market.id, prob: market.probability }, "NO bet placed");
-      }
-    } catch (err) {
-      logger.error({ err, marketId: market.id }, "Error placing NO bet");
+      logger.error({ err, marketId: market.id, outcome }, "Error placing bet");
     }
   }
 
