@@ -52,22 +52,78 @@ router.post("/manifold/sell-all", async (_req, res): Promise<void> => {
     return;
   }
 
+  const API_BASE = "https://api.manifold.markets/v0";
+
+  // Step 1 — fetch user id from Manifold
+  let userId: string;
+  try {
+    const meRes = await fetch(`${API_BASE}/me`, {
+      headers: { Authorization: `Key ${apiKey}` },
+    });
+    const me = (await meRes.json()) as { id: string };
+    userId = me.id;
+  } catch {
+    res.status(500).json({ error: "Failed to fetch user info" });
+    return;
+  }
+
+  // Step 2 — fetch all user bets from Manifold to find real open positions
+  interface ManifoldApiBet {
+    contractId: string;
+    outcome: string;
+    shares: number;
+    isRedemption?: boolean;
+    isSold?: boolean;
+  }
+
+  let apiBets: ManifoldApiBet[] = [];
+  try {
+    const betsRes = await fetch(`${API_BASE}/bets?userId=${userId}&filterRedemptions=true&limit=1000`, {
+      headers: { Authorization: `Key ${apiKey}` },
+    });
+    if (betsRes.ok) {
+      apiBets = (await betsRes.json()) as ManifoldApiBet[];
+    }
+  } catch {
+    // fall through — will try in-memory bets
+  }
+
+  // Step 3 — build unique (contractId, outcome) positions with net shares > 0
+  const netShares = new Map<string, { contractId: string; outcome: "YES" | "NO"; net: number }>();
+  for (const bet of apiBets) {
+    if (bet.isRedemption || bet.isSold) continue;
+    const outcome = bet.outcome === "YES" ? "YES" : "NO";
+    const key = `${bet.contractId}-${outcome}`;
+    const existing = netShares.get(key);
+    if (!existing) {
+      netShares.set(key, { contractId: bet.contractId, outcome, net: bet.shares });
+    } else {
+      existing.net += bet.shares;
+    }
+  }
+
+  // Fallback: also include any in-memory bets (covers local session if API bets is empty)
   const s = getState();
-  const uniqueMarketIds = [...new Set(s.bets.map((b) => b.marketId))];
+  for (const b of s.bets) {
+    const outcome = b.outcome === "YES" ? "YES" : "NO";
+    const key = `${b.marketId}-${outcome}`;
+    if (!netShares.has(key)) {
+      netShares.set(key, { contractId: b.marketId, outcome, net: b.shares });
+    }
+  }
+
+  const positionsToSell = [...netShares.values()].filter((p) => p.net > 0);
 
   let sold = 0;
   let failed = 0;
   let totalReceived = 0;
 
-  for (const marketId of uniqueMarketIds) {
+  for (const { contractId, outcome } of positionsToSell) {
     try {
-      const response = await fetch(`https://api.manifold.markets/v0/market/${marketId}/sell`, {
+      const response = await fetch(`${API_BASE}/market/${contractId}/sell`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Key ${apiKey}`,
-        },
-        body: JSON.stringify({ outcome: "YES" }),
+        headers: { "Content-Type": "application/json", Authorization: `Key ${apiKey}` },
+        body: JSON.stringify({ outcome }),
       });
       if (response.ok) {
         const data = (await response.json()) as { amount?: number };
